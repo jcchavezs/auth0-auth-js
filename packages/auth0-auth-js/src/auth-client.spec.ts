@@ -2910,6 +2910,143 @@ describe('exchangeToken with Token Exchange Profile', () => {
   });
 });
 
+describe('exchangeToken — actor token support', () => {
+  const baseOptions = {
+    subjectToken: 'subject-token-123',
+    subjectTokenType: 'urn:acme:custom-token',
+    audience: 'https://api.example.com',
+  };
+
+  test('should send actor_token and actor_token_type when provided', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    let capturedActorToken: string | null = null;
+    let capturedActorTokenType: string | null = null;
+    server.use(
+      http.post(mockOpenIdConfiguration.token_endpoint, async ({ request }) => {
+        const info = await request.formData();
+        capturedActorToken = info.get('actor_token') as string;
+        capturedActorTokenType = info.get('actor_token_type') as string;
+        return HttpResponse.json({
+          access_token: accessToken,
+          id_token: await generateToken(domain, 'user_cte', '<client_id>', undefined, undefined, undefined, {
+            act: { sub: 'service-account-123' },
+          }),
+          expires_in: 3600,
+          token_type: 'Bearer',
+          scope: 'read:default',
+        });
+      })
+    );
+
+    const result = await authClient.exchangeToken({
+      ...baseOptions,
+      actorToken: 'actor-token-abc',
+      actorTokenType: 'urn:acme:actor-token',
+    });
+
+    expect(capturedActorToken).toBe('actor-token-abc');
+    expect(capturedActorTokenType).toBe('urn:acme:actor-token');
+    expect(result.act).toEqual({ sub: 'service-account-123' });
+  });
+
+  test('should expose act claim from id_token on TokenResponse', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    server.use(
+      http.post(mockOpenIdConfiguration.token_endpoint, async () => {
+        return HttpResponse.json({
+          access_token: accessToken,
+          id_token: await generateToken(domain, 'user_cte', '<client_id>', undefined, undefined, undefined, {
+            act: { sub: 'actor-sub-456', iss: 'https://actor.example.com' },
+          }),
+          expires_in: 3600,
+          token_type: 'Bearer',
+          scope: 'read:default',
+        });
+      })
+    );
+
+    const result = await authClient.exchangeToken(baseOptions);
+
+    expect(result.act).toBeDefined();
+    expect(result.act?.sub).toBe('actor-sub-456');
+    expect(result.act?.iss).toBe('https://actor.example.com');
+  });
+
+  test('should not send actor_token or actor_token_type when omitted', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    let hasActorToken = false;
+    let hasActorTokenType = false;
+    server.use(
+      http.post(mockOpenIdConfiguration.token_endpoint, async ({ request }) => {
+        const info = await request.formData();
+        hasActorToken = info.has('actor_token');
+        hasActorTokenType = info.has('actor_token_type');
+        return HttpResponse.json({
+          access_token: accessToken,
+          id_token: await generateToken(domain, 'user_cte', '<client_id>'),
+          expires_in: 3600,
+          token_type: 'Bearer',
+          scope: 'read:default',
+        });
+      })
+    );
+
+    const result = await authClient.exchangeToken(baseOptions);
+
+    expect(hasActorToken).toBe(false);
+    expect(hasActorTokenType).toBe(false);
+    expect(result.act).toBeUndefined();
+  });
+
+  test('should throw TokenExchangeError for invalid token type URIs', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    await expect(
+      authClient.exchangeToken({ ...baseOptions, subjectTokenType: 'not a valid uri' })
+    ).rejects.toMatchObject({
+      name: 'TokenExchangeError',
+      code: 'token_exchange_error',
+      message: 'subjectTokenType must be a valid URI',
+    });
+
+    await expect(
+      authClient.exchangeToken({ ...baseOptions, actorToken: 'actor-token-abc', actorTokenType: 'not a valid uri' })
+    ).rejects.toMatchObject({
+      name: 'TokenExchangeError',
+      code: 'token_exchange_error',
+      message: 'actorTokenType must be a valid URI',
+    });
+  });
+
+  test('should accept valid URI formats for subjectTokenType and actorTokenType', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    server.use(
+      http.post(mockOpenIdConfiguration.token_endpoint, async () => {
+        return HttpResponse.json({
+          access_token: accessToken,
+          id_token: await generateToken(domain, 'user_cte', '<client_id>'),
+          expires_in: 3600,
+          token_type: 'Bearer',
+          scope: 'read:default',
+        });
+      })
+    );
+
+    await expect(
+      authClient.exchangeToken({
+        subjectToken: 'subject-token-123',
+        subjectTokenType: 'http://acme.com/token-type',
+        actorToken: 'actor-token',
+        actorTokenType: 'http://acme.com/actor-type',
+      })
+    ).resolves.toBeDefined();
+  });
+});
+
 describe('Telemetry', () => {
   test('should include Auth0-Client header in discovery requests', async () => {
     let capturedHeader: string | null = null;
