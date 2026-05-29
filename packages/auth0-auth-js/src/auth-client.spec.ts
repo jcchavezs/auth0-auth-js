@@ -3001,6 +3001,18 @@ describe('exchangeToken — actor token support', () => {
     expect(result.act).toBeUndefined();
   });
 
+  test('should throw TokenExchangeError when actorToken is provided without actorTokenType', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    await expect(
+      authClient.exchangeToken({ ...baseOptions, actorToken: 'actor-token-abc' })
+    ).rejects.toMatchObject({
+      name: 'TokenExchangeError',
+      code: 'token_exchange_error',
+      message: 'actorTokenType is required when actorToken is provided',
+    });
+  });
+
   test('should throw TokenExchangeError for invalid token type URIs', async () => {
     const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
 
