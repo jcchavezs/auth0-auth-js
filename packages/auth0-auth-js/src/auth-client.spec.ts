@@ -3021,6 +3021,31 @@ describe('exchangeToken — actor token support', () => {
     });
   });
 
+  test('should expose act claim from access token when no id_token is returned (M2M delegation)', async () => {
+    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
+
+    const accessTokenWithAct = await generateToken(domain, 'user_cte', 'https://api.example.com', undefined, undefined, undefined, {
+      act: { sub: 'service-account-123' },
+    });
+
+    server.use(
+      http.post(mockOpenIdConfiguration.token_endpoint, async () => {
+        return HttpResponse.json({
+          access_token: accessTokenWithAct,
+          expires_in: 3600,
+          token_type: 'Bearer',
+          scope: 'read:data',
+          // no id_token — M2M flow, openid scope not requested
+        });
+      })
+    );
+
+    const result = await authClient.exchangeToken(baseOptions);
+
+    expect(result.act).toBeDefined();
+    expect(result.act?.sub).toBe('service-account-123');
+  });
+
   test('should accept valid URI formats for subjectTokenType and actorTokenType', async () => {
     const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
 
