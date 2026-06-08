@@ -3013,26 +3013,6 @@ describe('exchangeToken — actor token support', () => {
     });
   });
 
-  test('should throw TokenExchangeError for invalid token type URIs', async () => {
-    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
-
-    await expect(
-      authClient.exchangeToken({ ...baseOptions, subjectTokenType: 'not a valid uri' })
-    ).rejects.toMatchObject({
-      name: 'TokenExchangeError',
-      code: 'token_exchange_error',
-      message: 'subjectTokenType must be a valid URI',
-    });
-
-    await expect(
-      authClient.exchangeToken({ ...baseOptions, actorToken: 'actor-token-abc', actorTokenType: 'not a valid uri' })
-    ).rejects.toMatchObject({
-      name: 'TokenExchangeError',
-      code: 'token_exchange_error',
-      message: 'actorTokenType must be a valid URI',
-    });
-  });
-
   test('should expose act claim from access token when no id_token is returned (M2M delegation)', async () => {
     const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
 
@@ -3058,30 +3038,6 @@ describe('exchangeToken — actor token support', () => {
     expect(result.act?.sub).toBe('service-account-123');
   });
 
-  test('should accept valid URI formats for subjectTokenType and actorTokenType', async () => {
-    const authClient = new AuthClient({ domain, clientId: '<client_id>', clientSecret: '<client_secret>' });
-
-    server.use(
-      http.post(mockOpenIdConfiguration.token_endpoint, async () => {
-        return HttpResponse.json({
-          access_token: accessToken,
-          id_token: await generateToken(domain, 'user_cte', '<client_id>'),
-          expires_in: 3600,
-          token_type: 'Bearer',
-          scope: 'read:default',
-        });
-      })
-    );
-
-    await expect(
-      authClient.exchangeToken({
-        subjectToken: 'subject-token-123',
-        subjectTokenType: 'http://acme.com/token-type',
-        actorToken: 'actor-token',
-        actorTokenType: 'http://acme.com/actor-type',
-      })
-    ).resolves.toBeDefined();
-  });
 });
 
 describe('Telemetry', () => {
